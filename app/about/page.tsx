@@ -74,7 +74,7 @@ const team = [
   {
     name: "Md Jahidul Islam",
     role: "মার্কেটিং",
-    photo: null,
+    photo: "/team/jahidul-islam.jpg",
     initial: "J",
   },
   {
