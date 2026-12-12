@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { asset } from "@/lib/asset";
 import {
   EBR_API,
   RES_BAD_RESPONSE,
@@ -234,28 +235,13 @@ function BoardResult({
       >
         {/* গাঢ় সবুজ হেডার */}
         <div className="flex items-center gap-4 bg-[#046a2a] px-4 py-5 sm:px-8">
-          <svg
-            aria-hidden="true"
-            viewBox="0 0 100 100"
-            className="h-16 w-16 shrink-0 sm:h-20 sm:w-20"
-            role="img"
-          >
-            <circle cx="50" cy="50" r="48" fill="#046a2a" stroke="#ffffff" strokeWidth="2.5" />
-            <circle cx="50" cy="50" r="41" fill="none" stroke="#f5c542" strokeWidth="1.6" />
-            <circle cx="50" cy="50" r="34" fill="#e63946" />
-            {/* বাংলাদেশের মানচিত্র (সরল আকৃতি) */}
-            <polygon
-              fill="#f5c542"
-              stroke="#ffffff"
-              strokeWidth="1.2"
-              strokeLinejoin="round"
-              points="34,24 42,19 50,22 58,18 66,21 71,27 68,33 74,38 72,46 76,54 71,62 73,74 68,82 63,74 58,70 52,73 46,69 39,71 34,64 29,58 31,50 26,43 30,35 28,29"
-            />
-            <circle cx="50" cy="10.5" r="2" fill="#f5c542" />
-            <circle cx="50" cy="89.5" r="2" fill="#f5c542" />
-            <circle cx="10.5" cy="50" r="2" fill="#f5c542" />
-            <circle cx="89.5" cy="50" r="2" fill="#f5c542" />
-          </svg>
+          <img
+            src={asset("/bangladesh-logo.png")}
+            alt="Bangladesh logo"
+            width={148}
+            height={148}
+            className="h-16 w-16 shrink-0 rounded-full bg-white object-contain p-0.5 sm:h-20 sm:w-20"
+          />
           <div className="text-white">
             <p className="text-[18px] font-bold leading-snug sm:text-[22px]">
               Ministry of Education
