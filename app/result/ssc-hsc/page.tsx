@@ -17,7 +17,6 @@ import {
   ErrorBox,
   LoadingBox,
   OfficialLink,
-  PrintButton,
   PrintStyles,
   PrivacyNote,
 } from "@/lib/result-shared";
@@ -48,9 +47,9 @@ const BOARDS: { value: string; label: string }[] = [
 const EBR_YEARS = ["2024", "2025", "2026"];
 
 /*
- * অফিসিয়াল শিক্ষা বোর্ডের সবুজ মার্কশিটের মতো দেখতে রেজাল্ট
- * (educationboardresults.gov.bd ধরন) — গাঢ় সবুজ হেডার,
- * হালকা সবুজ টাইটেল ব্যান্ড, Grade Sheet টেবিল।
+ * অফিসিয়াল বোর্ড অ্যাপের (app.eboardresults.com/v2 ধরন) রেজাল্ট পাতার
+ * মতো দেখতে ডিসপ্লে — মাঝখানে টাইটেল, পাশে বাংলাদেশের লোগো,
+ * সবুজ Student Information Summary বার, Subject-wise Grade/Marks টেবিল।
  * API যেসব field দেয় সেগুলোই বসে; field না থাকলে সারি দেখায় না,
  * কোনো তথ্য বানানো হয় না।
  */
@@ -59,11 +58,13 @@ function BoardResult({
   exam,
   year,
   boardValue,
+  onSearchAgain,
 }: {
   data: EbrData;
   exam: EbrExam;
   year: string;
   boardValue: string;
+  onSearchAgain: () => void;
 }) {
   const flat = new Map<string, string>();
   const usedKeys = new Set<string>();
@@ -134,10 +135,11 @@ function BoardResult({
     "collegename",
   );
 
-  const titleBand =
+  const title =
     exam === "ssc"
-      ? `SSC/Dakhil/Equivalent Result ${year}`
-      : `HSC/Alim/Equivalent Result ${year}`;
+      ? `Result of SSC or Equivalent Examination - ${year}`
+      : `Result of HSC or Equivalent Examination - ${year}`;
+  const resultText = gpa ? `GPA=[${gpa}]` : resultVal.toUpperCase();
 
   /* মার্কশিটের বাইরে API আর যা দিলে সেগুলোও হারাবে না — নিচে দেখাবে। */
   const extraInfo: { label: string; value: string }[] = [];
@@ -145,45 +147,139 @@ function BoardResult({
     if (!usedKeys.has(key)) extraInfo.push({ label: prettyKey(key), value });
   });
 
-  const subjectRows = (mainRows ?? [])
-    .map((r) => {
-      const m = new Map<string, string>();
-      Object.keys(r).forEach((k) => {
-        const v = r[k];
-        if (v !== null && v !== undefined && typeof v !== "object")
-          m.set(norm(k), String(v));
-      });
-      const get = (...aliases: string[]) => {
-        for (const a of aliases) if (m.get(a)) return m.get(a) as string;
-        return "";
-      };
-      return {
-        code: get("code", "subjectcode", "subcode", "subjectid"),
-        subject: get("subject", "subjectname", "name", "subname", "title"),
-        grade: get("grade", "lettergrade", "gradepoint", "gp", "point"),
-      };
-    })
-    .filter((s) => s.subject || s.code || s.grade);
+  type SubjectRow = { code: string; subject: string; marks: string; grade: string };
+  const parseSubjects = (rows: Record<string, unknown>[]): SubjectRow[] =>
+    rows
+      .map((r) => {
+        const m = new Map<string, string>();
+        Object.keys(r).forEach((k) => {
+          const v = r[k];
+          if (v !== null && v !== undefined && typeof v !== "object")
+            m.set(norm(k), String(v));
+        });
+        const get = (...aliases: string[]) => {
+          for (const a of aliases) if (m.get(a)) return m.get(a) as string;
+          return "";
+        };
+        return {
+          code: get("code", "subjectcode", "subcode", "subjectid"),
+          subject: get("subject", "subjectname", "name", "subname", "title"),
+          marks: get(
+            "marks",
+            "mark",
+            "number",
+            "totalmarks",
+            "obtainedmarks",
+            "marksobtained",
+            "total",
+          ),
+          grade: get("grade", "lettergrade", "gradepoint", "gp", "point"),
+        };
+      })
+      .filter((row) => row.subject || row.code || row.grade || row.marks);
 
-  /* তথ্যের সারি — [লেবেল, মান, লেবেল, মান, মান bold কিনা] */
-  const infoRows: [string, string, string, string, boolean][] = [];
-  const addRow = (
-    l1: string,
-    v1: string,
-    l2: string,
-    v2: string,
-    bold = false,
-  ) => {
-    if (v1 || v2) infoRows.push([l1, v1, l2, v2, bold]);
+  const isSubjectTable = (rows: Record<string, unknown>[]) =>
+    rows.some((r) =>
+      Object.keys(r).some((k) =>
+        [
+          "code",
+          "subjectcode",
+          "subject",
+          "subjectname",
+          "marks",
+          "mark",
+          "grade",
+          "lettergrade",
+        ].includes(norm(k)),
+      ),
+    );
+
+  /* মূল টেবিলের পাশাপাশি আলাদা subject array এলেও একই তালিকায় মেশাও। */
+  const subjectRows: SubjectRow[] = parseSubjects(mainRows ?? []);
+  const otherTables: { title: string; rows: Record<string, unknown>[] }[] = [];
+  extraTables.forEach((t) => {
+    if (isSubjectTable(t.rows)) subjectRows.push(...parseSubjects(t.rows));
+    else otherTables.push(t);
+  });
+
+  const isContinuous = (row: SubjectRow) => {
+    const codes = row.code.split(/[^0-9]+/).filter(Boolean);
+    const subj = row.subject.toLowerCase();
+    return (
+      codes.includes("147") ||
+      codes.includes("156") ||
+      subj.includes("physical education") ||
+      subj.includes("career education") ||
+      subj.includes("continuous")
+    );
   };
-  addRow("Roll No", roll, "Name", name);
-  addRow("Board", board, "Father's Name", father);
-  addRow("Group", group, "Mother's Name", mother);
-  addRow("Type", type, "Date of Birth", dob);
-  addRow("Result", resultVal.toUpperCase(), "Institute", institute, true);
-  addRow("GPA", gpa, "", "", true);
-  addRow("Registration No", registration, "Session", session);
-  addRow("Gender", gender, "", "");
+  const mainSubjects = subjectRows.filter((row) => !isContinuous(row));
+  const continuousSubjects = subjectRows.filter(isContinuous);
+
+  const actionButtons = (
+    <div className="mt-4 flex items-center justify-center print:hidden">
+      <button
+        type="button"
+        onClick={onSearchAgain}
+        className="rounded-l-full bg-[#38a8d8] px-5 py-1.5 text-[14px] font-semibold text-white transition hover:bg-[#2d94c0]"
+      >
+        Search Again
+      </button>
+      <button
+        type="button"
+        onClick={() => window.print()}
+        className="rounded-r-full bg-[#00a651] px-5 py-1.5 text-[14px] font-semibold text-white transition hover:bg-[#008f45]"
+      >
+        Print
+      </button>
+    </div>
+  );
+
+  const infoTd = "border-b border-[#e3e3e3] px-3 py-2.5 align-top";
+  const infoLabel = `${infoTd} w-[21%] text-[#333]`;
+  const infoValue = `${infoTd} break-words text-[#222]`;
+
+  const renderSubjectTable = (heading: string, rows: SubjectRow[]) => {
+    if (!rows.length) return null;
+    return (
+      <>
+        <h4 className="mt-7 text-center text-[16px] font-bold text-[#222] sm:text-[18px]">
+          {heading}
+        </h4>
+        <div className="mt-3 overflow-x-auto">
+          <table className="w-full min-w-[520px] border-collapse text-[14px] text-[#222] sm:text-[15px]">
+            <thead>
+              <tr className="bg-[#00a651] text-white">
+                <th className="w-[92px] px-3 py-2.5 text-left font-bold">
+                  Subject Code
+                </th>
+                <th className="px-3 py-2.5 text-left font-bold">Subject Name</th>
+                <th className="w-[80px] px-3 py-2.5 text-left font-bold">Marks</th>
+                <th className="w-[72px] px-3 py-2.5 text-left font-bold">Grade</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row, i) => (
+                <tr
+                  key={i}
+                  className={`border-b border-[#e3e3e3] ${i % 2 ? "bg-[#f7f7f7]" : "bg-white"}`}
+                >
+                  <td className="whitespace-pre-line px-3 py-2.5 align-top">
+                    {row.code || "—"}
+                  </td>
+                  <td className="px-3 py-2.5 align-top uppercase">
+                    {row.subject || "—"}
+                  </td>
+                  <td className="px-3 py-2.5 align-top">{row.marks || "—"}</td>
+                  <td className="px-3 py-2.5 align-top">{row.grade || "—"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </>
+    );
+  };
 
   const renderExtraTable = (title: string, rows: Record<string, unknown>[]) => {
     const cols: string[] = [];
@@ -201,7 +297,7 @@ function BoardResult({
         </h4>
         <table className="mt-2 w-full min-w-[440px] border-collapse text-[15px] text-[#222]">
           <thead>
-            <tr className="bg-[#b7c9c2]">
+            <tr className="bg-[#00a651] text-white">
               {cols.map((c) => (
                 <th key={c} className="px-3 py-2 text-left font-bold">
                   {prettyKey(c)}
@@ -211,7 +307,10 @@ function BoardResult({
           </thead>
           <tbody>
             {rows.map((r, i) => (
-              <tr key={i} className={i % 2 ? "bg-[#eef3ee]" : "bg-white"}>
+              <tr
+                key={i}
+                className={`border-b border-[#e3e3e3] ${i % 2 ? "bg-[#f7f7f7]" : "bg-white"}`}
+              >
                 {cols.map((c) => (
                   <td key={c} className="px-3 py-2">
                     {r[c] === null || r[c] === undefined ? "" : String(r[c])}
@@ -225,96 +324,110 @@ function BoardResult({
     );
   };
 
-  const currentYear = new Date().getFullYear();
-
   return (
-    <div id="result-print-area">
+    <div id="result-print-area" className="mx-auto max-w-[780px]">
+      {/* টাইটেল — পাশে বাংলাদেশের লোগো */}
+      <div className="grid grid-cols-[56px_1fr_56px] items-center gap-2 sm:grid-cols-[72px_1fr_72px]">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={asset("/bangladesh-logo.png")}
+          alt="Bangladesh logo"
+          width={148}
+          height={148}
+          className="h-14 w-14 rounded-full bg-white object-contain sm:h-[72px] sm:w-[72px]"
+        />
+        <h3 className="text-center text-[19px] font-bold leading-snug text-[#222] sm:text-[24px]">
+          {title}
+        </h3>
+        <span aria-hidden="true" />
+      </div>
+
+      {actionButtons}
+
       <div
-        className="overflow-hidden rounded-[4px] border border-[#dde2dd] bg-white shadow-sm"
+        className="mt-5 overflow-hidden rounded-[4px] border border-[#e0e0e0] bg-white shadow-sm"
         style={{ printColorAdjust: "exact", WebkitPrintColorAdjust: "exact" }}
       >
-        {/* গাঢ় সবুজ হেডার */}
-        <div className="flex items-center gap-4 bg-[#046a2a] px-4 py-5 sm:px-8">
-          <img
-            src={asset("/bangladesh-logo.png")}
-            alt="Bangladesh logo"
-            width={148}
-            height={148}
-            className="h-16 w-16 shrink-0 rounded-full bg-white object-contain p-0.5 sm:h-20 sm:w-20"
-          />
-          <div className="text-white">
-            <p className="text-[18px] font-bold leading-snug sm:text-[22px]">
-              Ministry of Education
-            </p>
-            <p className="mt-0.5 text-[16px] font-bold leading-snug sm:text-[20px]">
-              Intermediate and Secondary Education Boards Bangladesh
-            </p>
-          </div>
+        {/* Student Information Summary */}
+        <h4 className="bg-[#00a651] px-4 py-2.5 text-[15px] font-bold text-white sm:text-[16px]">
+          Student Information Summary
+        </h4>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[540px] border-collapse text-[14px] sm:text-[15px]">
+            <tbody>
+              {(roll || registration) && (
+                <tr className="bg-[#f7f7f7]">
+                  <td className={infoLabel}>Roll No</td>
+                  <td className={infoValue}>{roll || "—"}</td>
+                  <td className={infoLabel}>Registration No</td>
+                  <td className={infoValue}>{registration || "[NOT SHOWN]"}</td>
+                </tr>
+              )}
+              {name && (
+                <tr className="bg-white">
+                  <td className={infoLabel}>Name of Student</td>
+                  <td className={infoValue} colSpan={3}>
+                    {name}
+                  </td>
+                </tr>
+              )}
+              {father && (
+                <tr className="bg-[#f7f7f7]">
+                  <td className={infoLabel}>Father&apos;s Name</td>
+                  <td className={infoValue} colSpan={3}>
+                    {father}
+                  </td>
+                </tr>
+              )}
+              {mother && (
+                <tr className="bg-white">
+                  <td className={infoLabel}>Mother&apos;s Name</td>
+                  <td className={infoValue} colSpan={3}>
+                    {mother}
+                  </td>
+                </tr>
+              )}
+              <tr className="bg-[#f7f7f7]">
+                <td className={infoLabel}>Board</td>
+                <td className={infoValue}>{board}</td>
+                <td className={infoLabel}>Session</td>
+                <td className={infoValue}>{session || "—"}</td>
+              </tr>
+              {(group || type || gender) && (
+                <tr className="bg-white">
+                  <td className={infoLabel}>Group</td>
+                  <td className={infoValue}>{group || "—"}</td>
+                  <td className={infoValue} colSpan={2}>
+                    {type && <span className="mr-6">Type: {type}</span>}
+                    {gender && <span>Gender: {gender}</span>}
+                  </td>
+                </tr>
+              )}
+              {(resultText || dob) && (
+                <tr className="bg-[#f7f7f7]">
+                  <td className={infoLabel}>Result</td>
+                  <td className={infoValue}>{resultText || "—"}</td>
+                  <td className={infoLabel}>Date of Birth</td>
+                  <td className={infoValue}>{dob || "—"}</td>
+                </tr>
+              )}
+              {institute && (
+                <tr className="bg-white">
+                  <td className={infoLabel}>Name of Institute</td>
+                  <td className={infoValue} colSpan={3}>
+                    {institute}
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
         </div>
 
-        <div className="px-4 py-5 sm:px-8 sm:py-6">
-          {/* হালকা সবুজ টাইটেল ব্যান্ড */}
-          <h3 className="bg-[#8fce7a] px-3 py-2 text-center text-[17px] font-bold text-[#123d1c] sm:text-[19px]">
-            {titleBand}
-          </h3>
-
-          {/* শিক্ষার্থীর তথ্য */}
-          <div className="mt-4 overflow-x-auto">
-            <table className="w-full min-w-[520px] border-collapse text-[15px] text-[#222]">
-              <tbody>
-                {infoRows.map(([l1, v1, l2, v2, bold], i) => (
-                  <tr key={i} className={i % 2 ? "bg-[#eef3ee]" : "bg-[#f7f9f7]"}>
-                    <td className="w-[16%] px-3 py-2">{l1}</td>
-                    <td
-                      className={`w-[34%] break-words px-3 py-2 ${bold && v1 ? "font-bold" : ""}`}
-                    >
-                      {v1 || "—"}
-                    </td>
-                    <td className="w-[18%] px-3 py-2">{l2}</td>
-                    <td
-                      className={`break-words px-3 py-2 ${bold && v2 ? "font-bold" : ""}`}
-                    >
-                      {v2}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          {/* Grade Sheet — সব বিষয় এক টেবিলে */}
-          {subjectRows.length > 0 && (
-            <>
-              <h4 className="mt-7 text-center text-[20px] font-bold text-[#1a1a1a]">
-                Grade Sheet
-              </h4>
-              <div className="mt-3 overflow-x-auto">
-                <table className="w-full min-w-[440px] border-collapse text-[15px] text-[#222]">
-                  <thead>
-                    <tr className="bg-[#b7c9c2]">
-                      <th className="w-[18%] px-3 py-2 text-left font-bold">
-                        Code
-                      </th>
-                      <th className="px-3 py-2 text-left font-bold">Subject</th>
-                      <th className="w-[18%] px-3 py-2 text-left font-bold">
-                        Grade
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {subjectRows.map((s, i) => (
-                      <tr key={i} className={i % 2 ? "bg-[#eef3ee]" : "bg-white"}>
-                        <td className="px-3 py-2">{s.code || "—"}</td>
-                        <td className="px-3 py-2 uppercase">
-                          {s.subject || "—"}
-                        </td>
-                        <td className="px-3 py-2">{s.grade || "—"}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </>
+        <div className="px-3 pb-5 sm:px-4">
+          {renderSubjectTable("Subject-wise Grade/Marks", mainSubjects)}
+          {renderSubjectTable(
+            "Subject-Wise Grade/Marks for Continuous Assessment",
+            continuousSubjects,
           )}
 
           {extraInfo.length > 0 && (
@@ -322,7 +435,10 @@ function BoardResult({
               <table className="w-full min-w-[440px] border-collapse text-[15px] text-[#222]">
                 <tbody>
                   {extraInfo.map((f, i) => (
-                    <tr key={i} className={i % 2 ? "bg-[#eef3ee]" : "bg-white"}>
+                    <tr
+                      key={i}
+                      className={`border-b border-[#e3e3e3] ${i % 2 ? "bg-[#f7f7f7]" : "bg-white"}`}
+                    >
                       <td className="w-[30%] px-3 py-2 capitalize">{f.label}</td>
                       <td className="break-words px-3 py-2">{f.value}</td>
                     </tr>
@@ -332,29 +448,19 @@ function BoardResult({
             </div>
           )}
 
-          {extraTables.map((t, i) => (
+          {otherTables.map((t, i) => (
             <div key={i}>{renderExtraTable(t.title, t.rows)}</div>
           ))}
-
-          {/* ফুটার ব্যান্ড */}
-          <div className="mt-8 flex flex-wrap items-center justify-between gap-2 bg-[#eef3ee] px-4 py-3 text-[13px] text-[#444]">
-            <span>
-              ©2005-{currentYear} Ministry of Education, All rights reserved.
-            </span>
-            <a
-              href="https://eboardresults.com"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="font-semibold text-[#046a2a] underline underline-offset-2"
-            >
-              eboardresults.com
-            </a>
-          </div>
         </div>
       </div>
-      <p className="mt-3 text-[14px] text-muted">
-        ফলাফল শিক্ষা বোর্ডের অফিসিয়াল রেজাল্ট সিস্টেম থেকে নেওয়া
-      </p>
+
+      {actionButtons}
+
+      {/* ফুটার */}
+      <div className="mt-6 rounded-lg bg-[#e5e5e5] px-4 py-4 text-right text-[12px] leading-relaxed text-[#555]">
+        <p>Ministry of Education, Bangladesh</p>
+        <p>ফলাফল শিক্ষা বোর্ডের অফিসিয়াল রেজাল্ট সিস্টেম থেকে নেওয়া</p>
+      </div>
     </div>
   );
 }
@@ -401,6 +507,17 @@ function EbrForm() {
   useEffect(() => {
     loadCaptcha(exam);
   }, [exam, loadCaptcha]);
+
+  const searchAgain = () => {
+    setResult(null);
+    setError("");
+    setCaptchaHint("");
+    setRoll("");
+    setReg("");
+    setCaptcha("");
+    loadCaptcha(exam);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
 
   const check = async () => {
     const cleanRoll = digitsOnly(roll);
@@ -594,9 +711,14 @@ function EbrForm() {
       {!loading && result && (
         <>
           <div className="mt-6">
-            <BoardResult data={result} exam={exam} year={year} boardValue={board} />
+            <BoardResult
+              data={result}
+              exam={exam}
+              year={year}
+              boardValue={board}
+              onSearchAgain={searchAgain}
+            />
           </div>
-          <PrintButton />
         </>
       )}
       {(!result || error) && (
