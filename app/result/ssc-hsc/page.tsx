@@ -41,76 +41,211 @@ const BOARDS: { value: string; label: string }[] = [
   { value: "sylhet", label: "সিলেট" },
   { value: "mymensingh", label: "ময়মনসিংহ" },
   { value: "madrasah", label: "মাদ্রাসা" },
-  { value: "tec", label: "টেকনিক্যাল" },
+  { value: "technical", label: "টেকনিক্যাল" },
 ];
 
 const EBR_YEARS = ["2024", "2025", "2026"];
 
-/* বোর্ড API যেভাবেই ডেটা দিক, সেভাবেই দেখাও: scalar ঘর key-value,
-   প্রথম array-of-objects টেবিল, GPA বড় করে। */
-function BoardResult({ data }: { data: EbrData }) {
-  let gpaVal: string | null = null;
+/*
+ * অফিসিয়াল শিক্ষা বোর্ডের নতুন রেজাল্ট পাতার মতো দেখতে রেজাল্ট
+ * (educationboardresults.gov.bd/v2 ধরন) — সাদা পরিষ্কার পাতা,
+ * Student Information Summary, Subject-wise Grade/Marks।
+ * API যেসব field দেয় সেগুলোই বসে; field না থাকলে সারি দেখায় না,
+ * কোনো তথ্য বানানো হয় না।
+ */
+function BoardResult({
+  data,
+  exam,
+  year,
+  boardValue,
+}: {
+  data: EbrData;
+  exam: EbrExam;
+  year: string;
+  boardValue: string;
+}) {
+  const flat = new Map<string, string>();
+  const usedKeys = new Set<string>();
   let mainRows: Record<string, unknown>[] | null = null;
-  let mainTitle = "";
   const extraTables: { title: string; rows: Record<string, unknown>[] }[] = [];
-  const info: { label: string; value: string }[] = [];
 
-  Object.keys(data).forEach((k) => {
-    const v = data[k];
-    if (v === null || v === undefined || v === "") return;
-    if (Array.isArray(v)) {
-      if (v.length && v.every((x) => isObj(x))) {
-        if (!mainRows) {
-          mainRows = v as Record<string, unknown>[];
-          mainTitle = k;
-        } else {
-          extraTables.push({ title: k, rows: v as Record<string, unknown>[] });
+  const norm = (k: string) => k.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const collect = (obj: Record<string, unknown>) => {
+    Object.keys(obj).forEach((k) => {
+      const v = obj[k];
+      if (v === null || v === undefined || v === "") return;
+      if (Array.isArray(v)) {
+        if (v.length && v.every((x) => isObj(x))) {
+          if (!mainRows) mainRows = v as Record<string, unknown>[];
+          else extraTables.push({ title: k, rows: v as Record<string, unknown>[] });
+        } else if (v.length) {
+          flat.set(norm(k), v.join(", "));
         }
-      } else if (v.length) {
-        info.push({ label: prettyKey(k), value: v.join(", ") });
+        return;
       }
-      return;
+      if (isObj(v)) {
+        collect(v);
+        return;
+      }
+      if (!flat.has(norm(k))) flat.set(norm(k), String(v));
+    });
+  };
+  collect(data);
+
+  const pick = (...aliases: string[]): string => {
+    for (const a of aliases) {
+      const v = flat.get(a);
+      if (v) {
+        usedKeys.add(a);
+        return v;
+      }
     }
-    if (isObj(v)) {
-      Object.keys(v).forEach((k2) => {
-        const v2 = v[k2];
-        if (v2 !== null && v2 !== undefined && v2 !== "" && typeof v2 !== "object") {
-          if (/gpa/i.test(k2) && gpaVal === null) gpaVal = String(v2);
-          info.push({ label: prettyKey(k2), value: String(v2) });
-        }
-      });
-      return;
-    }
-    if (/gpa/i.test(k) && gpaVal === null) gpaVal = String(v);
-    info.push({ label: prettyKey(k), value: String(v) });
+    return "";
+  };
+
+  const roll = pick("roll", "rollno", "rollnumber");
+  const registration = pick(
+    "registration",
+    "registrationno",
+    "registrationnumber",
+    "regno",
+    "regnumber",
+    "reg",
+  );
+  const name = pick("studentname", "candidatename", "name");
+  const father = pick("fathername", "fathersname", "father");
+  const mother = pick("mothername", "mothersname", "mother");
+  const board = pick("board", "boardname") || boardValue.toUpperCase();
+  const session = pick("session", "academicsession", "sessionyear");
+  const group = pick("group", "department", "section");
+  const type = pick("studenttype", "type", "category");
+  const gender = pick("gender", "sex");
+  const resultVal = pick("result", "passstatus", "status");
+  const gpa = pick("gpa", "totalgpa", "cgpa", "gradepointaverage");
+  const dob = pick("dateofbirth", "dob", "birthdate");
+  const institute = pick(
+    "institute",
+    "institutename",
+    "institution",
+    "school",
+    "college",
+    "schoolname",
+    "collegename",
+  );
+
+  const examHeading =
+    exam === "ssc"
+      ? `Result of SSC or Equivalent Examination - ${year}`
+      : `Result of HSC or Equivalent Examination - ${year}`;
+
+  const resultDisplay =
+    resultVal && gpa
+      ? `${resultVal.toUpperCase()}, GPA=[${gpa}]`
+      : gpa
+        ? `GPA=[${gpa}]`
+        : resultVal;
+
+  /* মার্কশিটের বাইরে API আর যা দিলে সেগুলোও হারাবে না — নিচে দেখাবে। */
+  const extraInfo: { label: string; value: string }[] = [];
+  flat.forEach((value, key) => {
+    if (!usedKeys.has(key)) extraInfo.push({ label: prettyKey(key), value });
   });
 
-  const renderTable = (title: string, rows: Record<string, unknown>[]) => {
+  const subjectRows = (mainRows ?? [])
+    .map((r) => {
+      const m = new Map<string, string>();
+      Object.keys(r).forEach((k) => {
+        const v = r[k];
+        if (v !== null && v !== undefined && typeof v !== "object")
+          m.set(norm(k), String(v));
+      });
+      const get = (...aliases: string[]) => {
+        for (const a of aliases) if (m.get(a)) return m.get(a) as string;
+        return "";
+      };
+      return {
+        code: get("code", "subjectcode", "subcode", "subjectid"),
+        subject: get("subject", "subjectname", "name", "subname", "title"),
+        grade: get("grade", "lettergrade", "gradepoint", "gp", "point"),
+      };
+    })
+    .filter((s) => s.subject || s.code || s.grade);
+
+  const isContinuous = (s: { code: string; subject: string }) =>
+    s.code.trim() === "147" ||
+    s.code.trim() === "156" ||
+    /physical education|career education|continuous/i.test(s.subject);
+  const mainSubjects = subjectRows.filter((s) => !isContinuous(s));
+  const continuousSubjects = subjectRows.filter(isContinuous);
+
+  const rowCls =
+    "grid grid-cols-[150px_1fr] items-baseline gap-x-3 border-b border-[#d8ddd8] py-2.5 text-[15px] text-[#222] sm:grid-cols-[200px_1fr_200px_1fr]";
+  const fullRowCls =
+    "grid grid-cols-[150px_1fr] items-baseline gap-x-3 border-b border-[#d8ddd8] py-2.5 text-[15px] text-[#222] sm:grid-cols-[200px_1fr]";
+  const labelCls2 = "font-medium text-[#333]";
+
+  const pairRow = (l1: string, v1: string, l2: string, v2: string) =>
+    v1 || v2 ? (
+      <div className={rowCls}>
+        <span className={labelCls2}>{l1}</span>
+        <span className="break-words">{v1 || "—"}</span>
+        <span className={labelCls2}>{l2}</span>
+        <span className="break-words">{v2 || "—"}</span>
+      </div>
+    ) : null;
+
+  const fullRow = (label: string, value: string) =>
+    value ? (
+      <div className={fullRowCls}>
+        <span className={labelCls2}>{label}</span>
+        <span className="break-words">{value}</span>
+      </div>
+    ) : null;
+
+  const subjectTable = (rows: typeof subjectRows) => (
+    <div className="overflow-x-auto">
+      <table className="w-full min-w-[440px] border-collapse text-[15px] text-[#222]">
+        <thead>
+          <tr className="border-b border-[#b9c2b9]">
+            <th className="w-[22%] px-2 py-2.5 text-left font-bold">
+              Subject Code
+            </th>
+            <th className="px-2 py-2.5 text-left font-bold">Subject Name</th>
+            <th className="w-[18%] px-2 py-2.5 text-left font-bold">Grade</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((s, i) => (
+            <tr key={i} className="border-b border-[#e2e6e2]">
+              <td className="px-2 py-2.5">{s.code || "—"}</td>
+              <td className="px-2 py-2.5 uppercase">{s.subject || "—"}</td>
+              <td className="px-2 py-2.5">{s.grade || "—"}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+
+  const renderExtraTable = (title: string, rows: Record<string, unknown>[]) => {
     const cols: string[] = [];
     rows.forEach((r) => {
       Object.keys(r).forEach((k) => {
-        if (
-          cols.indexOf(k) < 0 &&
-          !isObj(r[k]) &&
-          !Array.isArray(r[k])
-        )
+        if (cols.indexOf(k) < 0 && !isObj(r[k]) && !Array.isArray(r[k]))
           cols.push(k);
       });
     });
     if (!cols.length) return null;
     return (
-      <div className="mt-4 overflow-x-auto rounded-xl border border-navy/10 bg-white/80 p-4">
-        <h4 className="text-[16px] font-bold capitalize text-navy">
+      <div className="mt-6 overflow-x-auto">
+        <h4 className="text-center text-[17px] font-bold capitalize text-[#222]">
           {prettyKey(title)}
         </h4>
-        <table className="mt-2 w-full border-collapse text-[15px]">
+        <table className="mt-2 w-full min-w-[440px] border-collapse text-[15px] text-[#222]">
           <thead>
-            <tr>
+            <tr className="border-b border-[#b9c2b9]">
               {cols.map((c) => (
-                <th
-                  key={c}
-                  className="border-b border-navy/15 px-2 py-2 text-left font-bold text-navy"
-                >
+                <th key={c} className="px-2 py-2.5 text-left font-bold">
                   {prettyKey(c)}
                 </th>
               ))}
@@ -118,9 +253,9 @@ function BoardResult({ data }: { data: EbrData }) {
           </thead>
           <tbody>
             {rows.map((r, i) => (
-              <tr key={i} className="border-b border-navy/5">
+              <tr key={i} className="border-b border-[#e2e6e2]">
                 {cols.map((c) => (
-                  <td key={c} className="px-2 py-2">
+                  <td key={c} className="px-2 py-2.5">
                     {r[c] === null || r[c] === undefined ? "" : String(r[c])}
                   </td>
                 ))}
@@ -134,31 +269,112 @@ function BoardResult({ data }: { data: EbrData }) {
 
   return (
     <div id="result-print-area">
-      {info.length > 0 && (
-        <div className="grid gap-3 sm:grid-cols-2">
-          {info.map((f, i) => (
-            <div key={i} className="rounded-xl bg-white/80 px-4 py-3">
-              <span className="block text-sm capitalize text-muted">{f.label}</span>
-              <b className="text-[17px] text-navy">{f.value}</b>
+      <div
+        className="rounded-[6px] border border-[#dde2dd] bg-white px-4 py-6 shadow-sm sm:px-10 sm:py-8"
+        style={{ printColorAdjust: "exact", WebkitPrintColorAdjust: "exact" }}
+      >
+        {/* হেডার */}
+        <div className="relative text-center">
+          <div
+            aria-hidden="true"
+            className="mx-auto mb-3 flex h-16 w-16 items-center justify-center rounded-full border-2 border-[#2e9e4f] bg-[#eef7ee] text-[26px] sm:absolute sm:left-0 sm:top-0 sm:mb-0"
+          >
+            📚
+          </div>
+          <p className="text-[17px] font-bold leading-snug tracking-wide text-[#1a1a1a] sm:px-20 sm:text-[21px]">
+            WEB BASED RESULT PUBLICATION SYSTEM FOR EDUCATION BOARD
+          </p>
+          <p className="mt-1.5 text-[13px] font-semibold tracking-wide text-[#444] sm:px-20 sm:text-[15px]">
+            JSC/JDC/SSC/DAKHIL/HSC/ALIM AND EQUIVALENT EXAMINATION
+          </p>
+        </div>
+
+        <h3 className="mt-8 text-center text-[19px] font-bold text-[#1a1a1a] sm:text-[22px]">
+          {examHeading}
+        </h3>
+
+        {/* Student Information Summary */}
+        <h4 className="mt-8 text-[17px] font-bold text-[#1a1a1a]">
+          Student Information Summary
+        </h4>
+        <div className="mt-2 border-t border-[#d8ddd8]">
+          {pairRow(
+            "Roll No",
+            roll,
+            "Registration No",
+            registration || "[NOT SHOWN]",
+          )}
+          {fullRow("Name of Student", name)}
+          {fullRow("Father's Name", father)}
+          {fullRow("Mother's Name", mother)}
+          {pairRow("Board", board, "Session", session)}
+          {(group || type || gender) && (
+            <div className={rowCls}>
+              <span className={labelCls2}>Group</span>
+              <span className="break-words">{group || "—"}</span>
+              <span className="break-words">
+                {type ? `Type: ${type}` : ""}
+              </span>
+              <span className="break-words">
+                {gender ? `Gender: ${gender}` : ""}
+              </span>
             </div>
-          ))}
+          )}
+          {pairRow("Result", resultDisplay, "Date of Birth", dob)}
+          {fullRow("Name of Institute", institute)}
         </div>
-      )}
-      {gpaVal !== null && gpaVal !== "" && (
-        <div className="mt-5 rounded-2xl bg-navy px-5 py-4 text-center text-white">
-          <span className="block text-sm opacity-80">GPA</span>
-          <b className="font-display text-[44px] font-extrabold leading-none">
-            {gpaVal}
-          </b>
+
+        {/* Subject-wise Grade/Marks */}
+        {mainSubjects.length > 0 && (
+          <>
+            <div className="mt-8 h-[3px] bg-[#2e9e4f]" aria-hidden="true" />
+            <h4 className="mt-5 text-center text-[18px] font-bold text-[#1a1a1a]">
+              Subject-wise Grade/Marks
+            </h4>
+            <div className="mt-3">{subjectTable(mainSubjects)}</div>
+          </>
+        )}
+
+        {continuousSubjects.length > 0 && (
+          <>
+            <h4 className="mt-8 text-center text-[18px] font-bold text-[#1a1a1a]">
+              Subject-wise Grade/Marks for Continuous Assessment
+            </h4>
+            <div className="mt-3">{subjectTable(continuousSubjects)}</div>
+            <div className="mt-6 h-[3px] bg-[#2e9e4f]" aria-hidden="true" />
+          </>
+        )}
+
+        {extraInfo.length > 0 && (
+          <div className="mt-6 border-t border-[#d8ddd8]">
+            {extraInfo.map((f, i) => (
+              <div key={i} className={fullRowCls}>
+                <span className={`${labelCls2} capitalize`}>{f.label}</span>
+                <span className="break-words">{f.value}</span>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {extraTables.map((t, i) => (
+          <div key={i}>{renderExtraTable(t.title, t.rows)}</div>
+        ))}
+
+        {/* ফুটার */}
+        <div className="mt-8 border-t border-[#d8ddd8] pt-4 text-center text-[13px] leading-relaxed text-[#555]">
+          <a
+            href="https://www.educationboardresults.gov.bd/v2/home"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-semibold text-[#1e7a38] underline underline-offset-2"
+          >
+            www.educationboardresults.gov.bd
+          </a>
+          <p className="mt-1">
+            ফলাফল শিক্ষা বোর্ডের অফিসিয়াল রেজাল্ট সিস্টেম থেকে নেওয়া
+          </p>
         </div>
-      )}
-      {mainRows && renderTable(mainTitle, mainRows)}
-      {extraTables.map((t, i) => (
-        <div key={i}>{renderTable(t.title, t.rows)}</div>
-      ))}
-      <p className="mt-4 text-sm text-muted">
-        ফলাফল শিক্ষা বোর্ডের অফিসিয়াল রেজাল্ট সিস্টেম থেকে নেওয়া
-      </p>
+      </div>
     </div>
   );
 }
@@ -398,7 +614,7 @@ function EbrForm() {
       {!loading && result && (
         <>
           <div className="mt-6">
-            <BoardResult data={result} />
+            <BoardResult data={result} exam={exam} year={year} boardValue={board} />
           </div>
           <PrintButton />
         </>
