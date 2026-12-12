@@ -72,6 +72,30 @@ interface AppRow {
   created_at: string;
 }
 
+interface BookOrderRow {
+  book_title?: string | null;
+  amount?: number | null;
+  status?: string | null;
+  created_at: string;
+}
+
+function bookOrderStatus(status?: string | null): string {
+  switch (status) {
+    case "test":
+      return "টেস্ট অর্ডার";
+    case "pending":
+      return "পেমেন্ট যাচাই চলছে";
+    case "paid":
+      return "পেমেন্ট হয়েছে";
+    case "delivered":
+      return "বই পাঠানো হয়েছে";
+    case "cancelled":
+      return "বাতিল";
+    default:
+      return status || "অর্ডার জমা হয়েছে";
+  }
+}
+
 interface SavedItem {
   id: string;
   title?: string;
@@ -193,6 +217,7 @@ export default function AccountPage() {
   const [rows, setRows] = useState<ActivityRow[]>([]);
   const [cvs, setCvs] = useState<CvRow[]>([]);
   const [apps, setApps] = useState<AppRow[]>([]);
+  const [bookOrders, setBookOrders] = useState<BookOrderRow[]>([]);
   const [saved, setSaved] = useState<SavedItem[]>([]);
   const [courseProg, setCourseProg] = useState<Record<string, number>>({});
   const [filter, setFilter] = useState<Filter>("all");
@@ -200,7 +225,7 @@ export default function AccountPage() {
   const load = useCallback(async (u: User) => {
     const uid = u.id;
     const email = u.email || "";
-    const [profRes, actRes, cvRes, appRes] = await Promise.all([
+    const [profRes, actRes, cvRes, appRes, bookRes] = await Promise.all([
       supabase.from("profiles").select("*").eq("id", uid).maybeSingle(),
       supabase
         .from("user_activity")
@@ -220,11 +245,18 @@ export default function AccountPage() {
         .eq("email", email)
         .order("created_at", { ascending: false })
         .limit(20),
+      supabase
+        .from("book_orders")
+        .select("book_title,amount,status,created_at")
+        .eq("buyer_email", email.toLowerCase())
+        .order("created_at", { ascending: false })
+        .limit(50),
     ]);
     setProfile((profRes.data as ProfileRow | null) || {});
     setRows(((actRes.data as ActivityRow[] | null) || []).filter((r) => r && r.action));
     setCvs((cvRes.data as CvRow[] | null) || []);
     setApps((appRes.data as AppRow[] | null) || []);
+    setBookOrders((bookRes.data as BookOrderRow[] | null) || []);
   }, []);
 
   useEffect(() => {
@@ -403,6 +435,47 @@ export default function AccountPage() {
               <div className="text-[13px] text-muted">পরীক্ষা জমা</div>
               <div className="mt-0.5 text-[28px] font-extrabold">{toBn(nExam)}</div>
             </div>
+          </div>
+
+          {/* আমার কেনা বই */}
+          <div className="glass mt-4 rounded-[20px] p-5">
+            <h3 className="text-[18px] font-bold">
+              📚 আমার কেনা বই ({toBn(bookOrders.length)}টি)
+            </h3>
+            <p className="mb-2 text-[13px] text-muted">
+              AutoJukti বইয়ের যেসব অর্ডার তোমার ইমেইল দিয়ে জমা হয়েছে।
+              পেমেন্ট যাচাই হলে বইটি তোমার ইমেইলে পাঠানো হবে।
+            </p>
+            {bookOrders.length === 0 ? (
+              <p className="py-6 text-center text-muted">
+                এখনো কোনো বই কেনোনি। বইয়ের পেজ থেকে পছন্দের বইটি কিনতে পারো।
+              </p>
+            ) : (
+              bookOrders.map((o, i) => (
+                <div
+                  key={i}
+                  className="flex items-start gap-3 border-b border-navy/10 py-3 last:border-b-0"
+                >
+                  <span className="flex h-[38px] w-[38px] flex-none items-center justify-center rounded-full bg-amber-100 text-[18px] text-amber-800">
+                    📚
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <b className="block text-[15px]">
+                      {o.book_title || "বই"}
+                    </b>
+                    <span className="text-[13px] text-muted">
+                      {o.amount != null ? "৳" + toBn(o.amount) + " · " : ""}
+                      {bookOrderStatus(o.status)}
+                      {" · "}
+                      {bnDate(o.created_at)}
+                    </span>
+                  </div>
+                  <span className="whitespace-nowrap text-[12px] text-muted">
+                    {timeAgo(o.created_at)}
+                  </span>
+                </div>
+              ))
+            )}
           </div>
 
           {/* আমার CV */}
