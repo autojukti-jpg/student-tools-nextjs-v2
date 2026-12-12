@@ -21,7 +21,6 @@ function isBookItem(v: unknown): v is BookItem {
 const bn = (n: number) => n.toLocaleString("bn-BD");
 
 const BOOK_PRICE = 49;
-const NAGAD_NUMBER = "01830460159";
 
 interface ShopBook {
   id: string;
@@ -228,14 +227,11 @@ export default function BooksPage() {
           <ol className="mt-2 list-decimal space-y-1.5 pl-5 text-[15px] leading-relaxed text-muted">
             <li>পছন্দের বইয়ে “কিনুন” চাপো।</li>
             <li>
-              নগদ নম্বরে ৳{bn(BOOK_PRICE)} পাঠাও:{" "}
-              <b className="text-navy" dir="ltr">
-                {NAGAD_NUMBER}
-              </b>{" "}
-              (নগদ)
+              পেমেন্টের নিয়ম আসল বিক্রি শুরুর আগে এখানে জানিয়ে দেওয়া হবে —
+              এখন টাকা পাঠিও না।
             </li>
             <li>
-              ফর্মে তোমার নাম, ইমেইল আর নগদের লেনদেনের নম্বর (Transaction ID)
+              ফর্মে তোমার নাম, ইমেইল আর লেনদেনের নম্বর (Transaction ID)
               দিয়ে জমা দাও।
             </li>
             <li>
@@ -243,9 +239,6 @@ export default function BooksPage() {
               ইমেইলে যাবে।
             </li>
           </ol>
-          <p className="mt-3 text-[15px] font-bold text-muted">
-            বিকাশ শীঘ্রই আসছে।
-          </p>
         </div>
 
         <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -420,11 +413,8 @@ export default function BooksPage() {
             </div>
 
             <p className="mt-4 text-[15px] leading-relaxed text-muted">
-              নগদ নম্বরে ৳{bn(BOOK_PRICE)} পাঠাও:{" "}
-              <b className="text-navy" dir="ltr">
-                {NAGAD_NUMBER}
-              </b>{" "}
-              (নগদ)। বিকাশ শীঘ্রই আসছে। তারপর নিচের ফর্মটি পূরণ করো।
+              পেমেন্টের নিয়ম আসল বিক্রি শুরুর আগে জানিয়ে দেওয়া হবে — এখন
+              টাকা পাঠিও না। টেস্টের জন্য নিচের ফর্মটি পূরণ করতে পারো।
             </p>
 
             <form onSubmit={submitOrder} className="mt-4 space-y-4">
@@ -470,7 +460,7 @@ export default function BooksPage() {
                   htmlFor="transaction-id"
                   className="block text-[15px] font-bold"
                 >
-                  নগদের লেনদেনের নম্বর (Transaction ID)
+                  লেনদেনের নম্বর (Transaction ID)
                 </label>
                 <input
                   id="transaction-id"
